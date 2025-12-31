@@ -4,6 +4,7 @@ import { credentialsService } from '../services/credentials';
 import { createGitHubService } from '../services/github';
 import { cacheService } from '../services/cache';
 import { organizationsService } from '../services/organizations';
+import { repositoriesPreferencesService } from '../services/repositoriesPreferences';
 
 const router = Router();
 
@@ -38,6 +39,9 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 
     // Check if user wants to bypass cache
     const bypassCache = req.query.refresh === 'true' || req.query.refresh === '1';
+    if (bypassCache) {
+      console.log('Cache bypass requested - fetching fresh data from GitHub');
+    }
     const cacheKey = `${CACHE_KEY_PREFIX}${hashToken(token)}`;
 
     // Try to get from cache if not bypassing
@@ -59,23 +63,74 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     // Get enabled organizations from preferences
     const enabledOrgs = await organizationsService.getEnabledOrgs();
 
+    // Get fetch strategies for each enabled org
+    const fetchStrategies = await repositoriesPreferencesService.getFetchStrategies(enabledOrgs);
+
+    // Collect specific repos to fetch from fetch_specific strategies
+    const specificRepos: string[] = [];
+    const fetchAllOrgs: string[] = [];
+
+    for (const strategy of fetchStrategies) {
+      if (strategy.strategy === 'fetch_specific' && strategy.includedRepos) {
+        specificRepos.push(...strategy.includedRepos);
+      } else {
+        fetchAllOrgs.push(strategy.orgLogin);
+      }
+    }
+
+    console.log(`Fetch strategy: ${fetchAllOrgs.length} orgs full-fetch, ${specificRepos.length} specific repos`);
+
     // Create GitHub service and fetch repositories
     console.log('Fetching fresh repositories from GitHub API');
-    const githubService = createGitHubService(token, enabledOrgs);
+    const githubService = createGitHubService(token, fetchAllOrgs, { specificRepos });
     const repositories = await githubService.fetchRepositories();
+
+    // For fetch_specific repos, they're already the included ones - no filtering needed
+    // For fetch_all orgs, we still need to filter out excluded repos
+    const fetchAllOrgSet = new Set(fetchAllOrgs);
+    const excludedRepos = await repositoriesPreferencesService.getExcludedRepos();
+    const excludedSet = new Set(excludedRepos);
+
+    // Get all org preferences to identify disabled organizations
+    const allOrgPrefs = await organizationsService.getPreferences();
+    const disabledOrgs = new Set(
+      allOrgPrefs.filter(p => !p.enabled).map(p => p.org_login)
+    );
+
+    const filteredRepositories = repositories.filter(repo => {
+      const [owner] = repo.full_name.split('/');
+
+      // If repo's owner is a disabled org, exclude it
+      if (disabledOrgs.has(owner)) {
+        return false;
+      }
+
+      // If repo is from a fetch_all org, apply exclusion filter
+      if (fetchAllOrgSet.has(owner)) {
+        return !excludedSet.has(repo.full_name);
+      }
+
+      // Otherwise (specific repos or personal repos), include
+      return true;
+    });
 
     // Store in cache
     const responseData = {
-      repositories,
+      repositories: filteredRepositories,
       timestamp: new Date().toISOString(),
     };
     cacheService.set(cacheKey, responseData);
 
-    res.setHeader('Cache-Control', 'private, max-age=300'); // 5 minutes
+    // When bypassing cache, prevent browser from caching this response
+    if (bypassCache) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    } else {
+      res.setHeader('Cache-Control', 'private, max-age=300'); // 5 minutes
+    }
     res.json({
       success: true,
-      count: repositories.length,
-      repositories,
+      count: filteredRepositories.length,
+      repositories: filteredRepositories,
       cached: false,
     });
   } catch (error: any) {

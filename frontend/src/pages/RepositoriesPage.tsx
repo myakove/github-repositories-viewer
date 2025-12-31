@@ -1,10 +1,33 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Fuse from 'fuse.js';
+import { RefreshCw, Search } from 'lucide-react';
 import { api } from '../services/api';
 import type { Repository } from '../types';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+
+const ALL_OWNERS_VALUE = '__all__';
 
 export function RepositoriesPage() {
+  const location = useLocation();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +53,7 @@ export function RepositoriesPage() {
     return saved !== null ? saved === 'true' : true;
   });
   const [selectedOrg, setSelectedOrg] = useState(() => {
-    return localStorage.getItem('filter_selectedOrg') || '';
+    return localStorage.getItem('filter_selectedOrg') || ALL_OWNERS_VALUE;
   });
   const [showWithOpenPRs, setShowWithOpenPRs] = useState(() => {
     const saved = localStorage.getItem('filter_showWithOpenPRs');
@@ -42,8 +65,15 @@ export function RepositoriesPage() {
   });
 
   useEffect(() => {
-    checkCredentialsAndFetch();
-  }, []);
+    // Check if preferences changed and force refresh
+    const prefsChanged = localStorage.getItem('preferences_changed');
+    if (prefsChanged === 'true') {
+      localStorage.removeItem('preferences_changed');
+      checkCredentialsAndFetch(true); // Pass true to force refresh
+    } else {
+      checkCredentialsAndFetch();
+    }
+  }, [location.key]);
 
   // Save all filters to localStorage when they change (consolidated for better performance)
   useEffect(() => {
@@ -52,7 +82,7 @@ export function RepositoriesPage() {
       filter_showPublic: String(showPublic),
       filter_showPrivate: String(showPrivate),
       filter_showForks: String(showForks),
-      filter_selectedOrg: selectedOrg,
+      filter_selectedOrg: selectedOrg === ALL_OWNERS_VALUE ? '' : selectedOrg,
       filter_showWithOpenPRs: String(showWithOpenPRs),
       filter_showWithOpenIssues: String(showWithOpenIssues),
     };
@@ -62,13 +92,13 @@ export function RepositoriesPage() {
     });
   }, [searchQuery, showPublic, showPrivate, showForks, selectedOrg, showWithOpenPRs, showWithOpenIssues]);
 
-  const checkCredentialsAndFetch = async () => {
+  const checkCredentialsAndFetch = async (forceRefresh: boolean = false) => {
     try {
       const status = await api.checkCredentials();
       setHasCredentials(status.exists);
 
       if (status.exists) {
-        await fetchRepositories();
+        await fetchRepositories(forceRefresh);
       } else {
         setLoading(false);
       }
@@ -127,7 +157,7 @@ export function RepositoriesPage() {
       }
 
       // Filter by owner (show only repos matching owner/repo pattern)
-      if (selectedOrg && !repo.full_name.startsWith(`${selectedOrg}/`)) {
+      if (selectedOrg && selectedOrg !== ALL_OWNERS_VALUE && !repo.full_name.startsWith(`${selectedOrg}/`)) {
         return false;
       }
 
@@ -181,7 +211,7 @@ export function RepositoriesPage() {
             <div className="w-3 h-3 bg-primary-600 dark:bg-primary-400 rounded-full animate-pulse"></div>
           </div>
         </div>
-        <div className="text-gray-600 dark:text-gray-400 font-medium animate-pulse">
+        <div className="text-muted-foreground font-medium animate-pulse">
           Loading repositories...
         </div>
         <span className="sr-only">Loading repositories, please wait</span>
@@ -205,19 +235,18 @@ export function RepositoriesPage() {
             d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
           />
         </svg>
-        <h3 className="mt-2 text-lg font-medium text-gray-900 dark:text-white">
+        <h3 className="mt-2 text-lg font-medium text-foreground">
           No credentials configured
         </h3>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-sm text-muted-foreground">
           Please configure your GitHub token to view repositories.
         </p>
         <div className="mt-6">
-          <Link
-            to="/settings"
-            className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
-          >
-            Go to Settings
-          </Link>
+          <Button asChild>
+            <Link to="/settings">
+              Go to Settings
+            </Link>
+          </Button>
         </div>
       </div>
     );
@@ -265,12 +294,13 @@ export function RepositoriesPage() {
               </div>
             )}
             {!isRateLimit && (
-              <button
+              <Button
+                variant="link"
                 onClick={() => fetchRepositories()}
-                className="mt-3 text-sm font-medium text-red-800 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200"
+                className="mt-3 h-auto p-0 text-sm font-medium text-red-800 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200"
               >
                 Try again
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -282,243 +312,247 @@ export function RepositoriesPage() {
     <div>
       <div className="mb-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <h2 className="text-2xl font-bold text-foreground">
             Your Repositories
-            <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
               ({filteredRepositories.length} of {repositories.length})
             </span>
           </h2>
 
           <div className="flex items-center gap-3">
             {isCached && cachedAt && (
-              <span className="text-xs text-gray-500 dark:text-gray-400">
+              <span className="text-xs text-muted-foreground">
                 Cached {new Date(cachedAt).toLocaleTimeString()}
               </span>
             )}
-            <button
+            <Button
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex items-center px-3 py-2 border border-gray-300 dark:border-gray-600 shadow-sm text-sm font-medium rounded-md text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              variant="outline"
+              size="sm"
               title="Refresh repositories from GitHub"
             >
-              <svg
-                className={`w-4 h-4 mr-1.5 ${refreshing ? 'animate-spin' : ''}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
+              <RefreshCw className={`w-4 h-4 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
               {refreshing ? 'Refreshing...' : 'Refresh'}
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Filters */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 space-y-4">
+        <div className="bg-card rounded-lg shadow p-4 space-y-4">
           {/* Search and Owner Filter Row */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Search */}
-            <div>
-              <label htmlFor="search" className="sr-only">
+            <div className="relative">
+              <Label htmlFor="search" className="sr-only">
                 Search repositories
-              </label>
-              <input
+              </Label>
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <Input
                 type="text"
                 id="search"
                 placeholder="Search by name or description..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                className="pl-10"
               />
             </div>
 
             {/* Owner Filter */}
             <div>
-              <label htmlFor="org-filter" className="sr-only">
+              <Label htmlFor="org-filter" className="sr-only">
                 Filter by owner
-              </label>
-              <select
-                id="org-filter"
-                value={selectedOrg}
-                onChange={(e) => setSelectedOrg(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-              >
-                <option value="">All Owners (Users & Orgs)</option>
-                {organizations.map((org) => (
-                  <option key={org} value={org}>
-                    {org}
-                  </option>
-                ))}
-              </select>
+              </Label>
+              <Select value={selectedOrg} onValueChange={setSelectedOrg}>
+                <SelectTrigger id="org-filter">
+                  <SelectValue placeholder="All Owners (Users & Orgs)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_OWNERS_VALUE}>All Owners (Users & Orgs)</SelectItem>
+                  {organizations.map((org) => (
+                    <SelectItem key={org} value={org}>
+                      {org}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
           {/* Checkboxes */}
           <div className="flex flex-wrap gap-4">
-            <label className="inline-flex items-center">
-              <input
-                type="checkbox"
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="show-public"
                 checked={showPublic}
-                onChange={(e) => setShowPublic(e.target.checked)}
-                className="rounded border-gray-300 text-primary-600 shadow-sm focus:border-primary-300 focus:ring focus:ring-primary-200 focus:ring-opacity-50"
+                onCheckedChange={(checked) => setShowPublic(checked === true)}
               />
-              <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+              <Label
+                htmlFor="show-public"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
                 Public
-              </span>
-            </label>
+              </Label>
+            </div>
 
-            <label className="inline-flex items-center">
-              <input
-                type="checkbox"
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="show-private"
                 checked={showPrivate}
-                onChange={(e) => setShowPrivate(e.target.checked)}
-                className="rounded border-gray-300 text-primary-600 shadow-sm focus:border-primary-300 focus:ring focus:ring-primary-200 focus:ring-opacity-50"
+                onCheckedChange={(checked) => setShowPrivate(checked === true)}
               />
-              <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+              <Label
+                htmlFor="show-private"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
                 Private
-              </span>
-            </label>
+              </Label>
+            </div>
 
-            <label className="inline-flex items-center">
-              <input
-                type="checkbox"
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="show-forks"
                 checked={showForks}
-                onChange={(e) => setShowForks(e.target.checked)}
-                className="rounded border-gray-300 text-primary-600 shadow-sm focus:border-primary-300 focus:ring focus:ring-primary-200 focus:ring-opacity-50"
+                onCheckedChange={(checked) => setShowForks(checked === true)}
               />
-              <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+              <Label
+                htmlFor="show-forks"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
                 Include Forks
-              </span>
-            </label>
+              </Label>
+            </div>
 
-            <label className="inline-flex items-center">
-              <input
-                type="checkbox"
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="show-open-prs"
                 checked={showWithOpenPRs}
-                onChange={(e) => setShowWithOpenPRs(e.target.checked)}
-                className="rounded border-gray-300 text-primary-600 shadow-sm focus:border-primary-300 focus:ring focus:ring-primary-200 focus:ring-opacity-50"
+                onCheckedChange={(checked) => setShowWithOpenPRs(checked === true)}
               />
-              <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+              <Label
+                htmlFor="show-open-prs"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
                 With Open PRs
-              </span>
-            </label>
+              </Label>
+            </div>
 
-            <label className="inline-flex items-center">
-              <input
-                type="checkbox"
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="show-open-issues"
                 checked={showWithOpenIssues}
-                onChange={(e) => setShowWithOpenIssues(e.target.checked)}
-                className="rounded border-gray-300 text-primary-600 shadow-sm focus:border-primary-300 focus:ring focus:ring-primary-200 focus:ring-opacity-50"
+                onCheckedChange={(checked) => setShowWithOpenIssues(checked === true)}
               />
-              <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+              <Label
+                htmlFor="show-open-issues"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
                 With Open Issues
-              </span>
-            </label>
+              </Label>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Repository List */}
       {filteredRepositories.length === 0 ? (
-        <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg">
-          <p className="text-gray-500 dark:text-gray-400">
-            No repositories match your filters.
-          </p>
-        </div>
+        <Card>
+          <CardContent className="text-center py-12">
+            <p className="text-muted-foreground">
+              No repositories match your filters.
+            </p>
+          </CardContent>
+        </Card>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow divide-y divide-gray-200 dark:divide-gray-700">
+        <div className="space-y-4">
           {filteredRepositories.map((repo) => (
-            <div key={repo.id} className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-              <div className="flex items-start justify-between">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
+            <Card key={repo.id} className="hover:bg-accent transition-colors">
+              <CardHeader>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <CardTitle className="text-lg">
                     <a
                       href={repo.html_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-lg font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+                      className="text-primary-600 dark:text-primary-400 hover:underline"
                     >
                       {repo.name}
                     </a>
-                    {repo.private && (
-                      <span className="px-2 py-0.5 text-xs font-medium bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 rounded">
-                        Private
-                      </span>
-                    )}
-                    {repo.fork && (
-                      <span className="px-2 py-0.5 text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 rounded">
-                        Fork
-                      </span>
-                    )}
-                  </div>
-                  {repo.description && (
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-                      {repo.description}
-                    </p>
+                  </CardTitle>
+                  {repo.private && (
+                    <Badge variant="warning">
+                      Private
+                    </Badge>
                   )}
-                  <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
-                    {repo.language && (
-                      <span className="flex items-center gap-1">
-                        <span className="w-3 h-3 rounded-full bg-primary-500"></span>
-                        {repo.language}
-                      </span>
-                    )}
-                    <span className="flex items-center gap-1">
-                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                      </svg>
-                      {repo.stargazers_count}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                        <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
-                        <path fillRule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clipRule="evenodd" />
-                      </svg>
-                      {repo.watchers_count}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                        <path fillRule="evenodd" d="M7.707 3.293a1 1 0 010 1.414L5.414 7H11a7 7 0 017 7v2a1 1 0 11-2 0v-2a5 5 0 00-5-5H5.414l2.293 2.293a1 1 0 11-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
-                      </svg>
-                      {repo.forks_count}
-                    </span>
-                    {repo.open_prs_count !== undefined && repo.open_prs_count > 0 && (
-                      <span className="flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 rounded">
-                        <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm5 6a1 1 0 10-2 0v3.586l-1.293-1.293a1 1 0 10-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V8z" clipRule="evenodd" />
-                        </svg>
-                        {repo.open_prs_count} PR{repo.open_prs_count !== 1 ? 's' : ''}
-                      </span>
-                    )}
-                    {(() => {
-                      const issuesCount = repo.open_issues_count - (repo.open_prs_count || 0);
-                      return issuesCount > 0 && (
-                        <span className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300 rounded">
-                          <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                          </svg>
-                          {issuesCount} Issue{issuesCount !== 1 ? 's' : ''}
-                        </span>
-                      );
-                    })()}
-                    {repo.latestRelease && (
-                      <span className="flex items-center gap-1 px-2 py-0.5 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded">
-                        <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                        </svg>
-                        {repo.latestRelease.tag_name}
-                      </span>
-                    )}
-                  </div>
+                  {repo.fork && (
+                    <Badge variant="info">
+                      Fork
+                    </Badge>
+                  )}
                 </div>
-              </div>
-            </div>
+                {repo.description && (
+                  <CardDescription className="mt-2">
+                    {repo.description}
+                  </CardDescription>
+                )}
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
+                  {repo.language && (
+                    <span className="flex items-center gap-1">
+                      <span className="w-3 h-3 rounded-full bg-primary-500"></span>
+                      {repo.language}
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1">
+                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                    </svg>
+                    {repo.stargazers_count}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                      <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
+                      <path fillRule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clipRule="evenodd" />
+                    </svg>
+                    {repo.watchers_count}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                      <path fillRule="evenodd" d="M7.707 3.293a1 1 0 010 1.414L5.414 7H11a7 7 0 017 7v2a1 1 0 11-2 0v-2a5 5 0 00-5-5H5.414l2.293 2.293a1 1 0 11-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
+                    </svg>
+                    {repo.forks_count}
+                  </span>
+                  {repo.open_prs_count !== undefined && repo.open_prs_count > 0 && (
+                    <Badge variant="secondary" className="bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 hover:bg-blue-100">
+                      <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm5 6a1 1 0 10-2 0v3.586l-1.293-1.293a1 1 0 10-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V8z" clipRule="evenodd" />
+                      </svg>
+                      {repo.open_prs_count} PR{repo.open_prs_count !== 1 ? 's' : ''}
+                    </Badge>
+                  )}
+                  {(() => {
+                    const issuesCount = repo.open_issues_count - (repo.open_prs_count || 0);
+                    return issuesCount > 0 && (
+                      <Badge variant="secondary" className="bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300 hover:bg-orange-100">
+                        <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                        </svg>
+                        {issuesCount} Issue{issuesCount !== 1 ? 's' : ''}
+                      </Badge>
+                    );
+                  })()}
+                  {repo.latestRelease && (
+                    <Badge variant="secondary" className="bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 hover:bg-green-100">
+                      <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                      </svg>
+                      {repo.latestRelease.tag_name}
+                    </Badge>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}

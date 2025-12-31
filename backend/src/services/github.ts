@@ -339,7 +339,7 @@ async function fetchAllOrganizations(octokit: Octokit): Promise<GraphQLOrganizat
 /**
  * Fetches all repositories for a specific organization
  */
-async function fetchOrgRepositories(octokit: Octokit, orgLogin: string): Promise<GraphQLRepository[]> {
+export async function fetchOrgRepositories(octokit: Octokit, orgLogin: string): Promise<GraphQLRepository[]> {
   const query = buildOrgRepositoriesQuery();
   const allRepos: GraphQLRepository[] = [];
   let hasNextPage = true;
@@ -368,6 +368,81 @@ async function fetchOrgRepositories(octokit: Octokit, orgLogin: string): Promise
   return allRepos;
 }
 
+const SPECIFIC_BATCH_SIZE = 25;
+
+/**
+ * Builds a batched GraphQL query to fetch specific repositories using aliases
+ */
+function buildSpecificReposQuery(repos: { owner: string; name: string }[]): string {
+  const repoQueries = repos.map((repo, index) => `
+    repo${index}: repository(owner: "${repo.owner}", name: "${repo.name}") {
+      id
+      databaseId
+      name
+      nameWithOwner
+      url
+      description
+      isPrivate
+      isFork
+      stargazerCount
+      forkCount
+      defaultBranchRef { name }
+      createdAt
+      updatedAt
+      pushedAt
+      primaryLanguage { name }
+      owner { login avatarUrl }
+      issues(states: OPEN) { totalCount }
+      pullRequests(states: OPEN) { totalCount }
+      latestRelease { tagName name publishedAt }
+      watchers { totalCount }
+    }
+  `).join('\n');
+
+  return `query { ${repoQueries} }`;
+}
+
+/**
+ * Fetches specific repositories by their full names (owner/repo)
+ * Batches requests to stay within GraphQL complexity limits
+ */
+export async function fetchSpecificRepositories(
+  octokit: Octokit,
+  repoFullNames: string[]
+): Promise<GraphQLRepository[]> {
+  if (repoFullNames.length === 0) return [];
+
+  const parsedRepos = repoFullNames.map(fullName => {
+    const [owner, ...nameParts] = fullName.split('/');
+    return { owner, name: nameParts.join('/') };
+  });
+
+  const allRepos: GraphQLRepository[] = [];
+
+  for (let i = 0; i < parsedRepos.length; i += SPECIFIC_BATCH_SIZE) {
+    const batch = parsedRepos.slice(i, i + SPECIFIC_BATCH_SIZE);
+    const query = buildSpecificReposQuery(batch);
+
+    try {
+      const response = await graphqlWithTimeout<Record<string, GraphQLRepository | null>>(
+        octokit, query, {}, 30000
+      );
+
+      for (let j = 0; j < batch.length; j++) {
+        const repo = response[`repo${j}`];
+        if (repo) {
+          allRepos.push(repo);
+        }
+      }
+    } catch (error: any) {
+      console.error(`[SPECIFIC] Batch failed:`, error.message);
+    }
+  }
+
+  console.log(`[SPECIFIC] Fetched ${allRepos.length}/${repoFullNames.length} specific repositories`);
+  return allRepos;
+}
+
 /**
  * Deduplicates repositories by databaseId
  */
@@ -390,7 +465,11 @@ function deduplicateRepositories(repositories: GraphQLRepository[]): GraphQLRepo
   return deduplicated;
 }
 
-export function createGitHubService(token: string, enabledOrgs?: string[]): GitHubService {
+export interface FetchStrategies {
+  specificRepos?: string[]; // List of specific repo full names to fetch (e.g., ['owner/repo1', 'owner/repo2'])
+}
+
+export function createGitHubService(token: string, enabledOrgs?: string[], fetchStrategies?: FetchStrategies): GitHubService {
   const octokit = new Octokit({ auth: token });
 
   return {
@@ -457,8 +536,15 @@ export function createGitHubService(token: string, enabledOrgs?: string[]): GitH
           }
         }
 
+        // Phase 3: Fetch specific repositories if requested
+        let specificRepos: GraphQLRepository[] = [];
+        if (fetchStrategies?.specificRepos && fetchStrategies.specificRepos.length > 0) {
+          console.log(`Fetching ${fetchStrategies.specificRepos.length} specific repositories...`);
+          specificRepos = await fetchSpecificRepositories(octokit, fetchStrategies.specificRepos);
+        }
+
         // Combine and deduplicate all results
-        const allRepos = [...affiliationRepos.flat(), ...orgRepos.flat()];
+        const allRepos = [...affiliationRepos.flat(), ...orgRepos.flat(), ...specificRepos];
         const uniqueRepos = deduplicateRepositories(allRepos);
 
         const elapsedMs = Date.now() - startTime;
