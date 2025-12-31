@@ -50,3 +50,15 @@ export interface OrganizationsResponse {
   success: boolean;
   organizations: OrganizationPreference[];
 }
+
+export interface OrgRepository {
+  full_name: string;
+  name: string;
+  description: string | null;
+  excluded: boolean;
+}
+
+export interface OrgRepositoriesResponse {
+  success: boolean;
+  repositories: OrgRepository[];
+}

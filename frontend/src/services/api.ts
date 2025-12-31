@@ -1,4 +1,4 @@
-import type { CredentialsStatus, RepositoriesResponse, OrganizationsResponse } from '../types';
+import type { CredentialsStatus, RepositoriesResponse, OrganizationsResponse, OrgRepositoriesResponse } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const REQUEST_TIMEOUT = 30000; // 30 seconds
@@ -74,9 +74,11 @@ export const api = {
   },
 
   async fetchRepositories(refresh: boolean = false): Promise<RepositoriesResponse> {
-    const url = refresh
-      ? `${API_BASE_URL}/repositories?refresh=true`
-      : `${API_BASE_URL}/repositories`;
+    let url = `${API_BASE_URL}/repositories`;
+    if (refresh) {
+      // Add cache-busting timestamp to bypass browser cache
+      url += `?refresh=true&_t=${Date.now()}`;
+    }
 
     const response = await fetchWithTimeout(url, {}, 120000); // 2 minutes for repository fetch
 
@@ -115,6 +117,31 @@ export const api = {
       throw new Error(error.error || 'Failed to save organization preferences');
     }
 
+    return response.json();
+  },
+
+  async fetchOrgRepositories(orgLogin: string): Promise<OrgRepositoriesResponse> {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/organizations/${encodeURIComponent(orgLogin)}/repositories`);
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || 'Failed to fetch organization repositories');
+    }
+    return response.json();
+  },
+
+  async saveOrgRepositoryPreferences(
+    orgLogin: string,
+    repositories: { full_name: string; excluded: boolean }[]
+  ): Promise<{ success: boolean; message: string }> {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/organizations/${encodeURIComponent(orgLogin)}/repositories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repositories }),
+    });
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || 'Failed to save repository preferences');
+    }
     return response.json();
   },
 };
