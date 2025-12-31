@@ -1,5 +1,6 @@
 import { encrypt, decrypt } from './encryption';
 import { credentialsDb } from '../models/database';
+import { organizationsService } from './organizations';
 
 const DEFAULT_USER_ID = 'default';
 
@@ -50,6 +51,8 @@ export const credentialsService = {
    */
   async deleteCredentials(userId: string = DEFAULT_USER_ID): Promise<void> {
     credentialsDb.delete(userId);
+    // Also delete org preferences when credentials are deleted
+    await organizationsService.deleteAllPreferences(userId);
   },
 
   /**
