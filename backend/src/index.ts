@@ -3,6 +3,7 @@ import cors from 'cors';
 import config from './config/config';
 import credentialsRouter from './routes/credentials';
 import repositoriesRouter from './routes/repositories';
+import organizationsRouter from './routes/organizations';
 
 const app: Application = express();
 
@@ -17,6 +18,7 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use('/api/credentials', credentialsRouter);
 app.use('/api/repositories', repositoriesRouter);
+app.use('/api/organizations', organizationsRouter);
 
 // Health check
 app.get('/health', (_req: Request, res: Response) => {

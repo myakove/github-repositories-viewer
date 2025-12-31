@@ -1,4 +1,4 @@
-import type { CredentialsStatus, RepositoriesResponse } from '../types';
+import type { CredentialsStatus, RepositoriesResponse, OrganizationsResponse } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const REQUEST_TIMEOUT = 30000; // 30 seconds
@@ -83,6 +83,36 @@ export const api = {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || 'Failed to fetch repositories');
+    }
+
+    return response.json();
+  },
+
+  async fetchOrganizations(): Promise<OrganizationsResponse> {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/organizations`);
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to fetch organizations');
+    }
+
+    return response.json();
+  },
+
+  async saveOrganizationPreferences(
+    organizations: { login: string; enabled: boolean }[]
+  ): Promise<{ success: boolean; message: string }> {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/organizations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ organizations }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to save organization preferences');
     }
 
     return response.json();

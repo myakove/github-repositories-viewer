@@ -39,3 +39,14 @@ export interface RepositoriesResponse {
   cached?: boolean;
   cachedAt?: string;
 }
+
+export interface OrganizationPreference {
+  login: string;
+  enabled: boolean;
+  isNew: boolean;
+}
+
+export interface OrganizationsResponse {
+  success: boolean;
+  organizations: OrganizationPreference[];
+}

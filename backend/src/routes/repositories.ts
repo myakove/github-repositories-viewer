@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { credentialsService } from '../services/credentials';
 import { createGitHubService } from '../services/github';
 import { cacheService } from '../services/cache';
+import { organizationsService } from '../services/organizations';
 
 const router = Router();
 
@@ -55,9 +56,12 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       }
     }
 
+    // Get enabled organizations from preferences
+    const enabledOrgs = await organizationsService.getEnabledOrgs();
+
     // Create GitHub service and fetch repositories
     console.log('Fetching fresh repositories from GitHub API');
-    const githubService = createGitHubService(token);
+    const githubService = createGitHubService(token, enabledOrgs);
     const repositories = await githubService.fetchRepositories();
 
     // Store in cache
